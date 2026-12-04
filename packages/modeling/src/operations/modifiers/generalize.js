@@ -1,12 +1,14 @@
 const flatten = require('../../utils/flatten')
 
 const measureEpsilon = require('../../measurements/measureEpsilon')
+const measureBoundingBox = require('../../measurements/measureBoundingBox')
 
 const geom2 = require('../../geometries/geom2')
 const geom3 = require('../../geometries/geom3')
 const path2 = require('../../geometries/path2')
 
 const snapPolygons = require('./snapPolygons')
+const decimatePolygons = require('./decimatePolygons')
 const mergePolygons = require('./mergePolygons')
 const insertTjunctions = require('./insertTjunctions')
 const triangulatePolygons = require('./triangulatePolygons')
@@ -18,6 +20,23 @@ const generalizePath2 = (options, geometry) => geometry
 /*
  */
 const generalizeGeom2 = (options, geometry) => geometry
+
+/*
+ * The quadric error allowed while decimating a smooth surface.
+ * The error is measured in area-weighted squared distance, so scale it with
+ * the size of the geometry. A relative tolerance of 2e-3 keeps a sphere's
+ * volume within a few percent while roughly halving its face count, and is
+ * small enough (far below the epsilon snapping threshold) that flat-faced
+ * solids with a fixed corner count are not collapsed at all.
+ */
+const simplifyTolerance = (bounds, epsilon) => {
+  const diagonal = Math.hypot(
+    bounds[1][0] - bounds[0][0],
+    bounds[1][1] - bounds[0][1],
+    bounds[1][2] - bounds[0][2]
+  )
+  return Math.max(diagonal * 0.002, epsilon)
+}
 
 /*
  */
@@ -39,6 +58,11 @@ const generalizeGeom3 = (options, geometry) => {
 
   // simplify the polygons if requested
   if (simplify) {
+    // first reduce smooth, tessellated surfaces (a sphere has a distinct
+    // plane per facet, so the coplanar merge below cannot touch it) ...
+    const bounds = measureBoundingBox(geometry)
+    polygons = decimatePolygons(polygons, bounds, simplifyTolerance(bounds, epsilon))
+    // ... then merge the remaining coplanar polygons
     polygons = mergePolygons(epsilon, polygons)
   }
 
